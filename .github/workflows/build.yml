@@ -1,7 +1,6 @@
 name: Build APK
 on:
   push:
-    branches: [main]
   workflow_dispatch:
 jobs:
   build:
@@ -11,31 +10,24 @@ jobs:
       - name: Unzip and fix map
         run: |
           unzip -o presim_map.zip -d extracted || true
+          find extracted -name pubspec.yaml
           DIR=$(dirname $(find extracted -name pubspec.yaml | head -1))
-          echo "PROJECT_DIR=$DIR" >> $GITHUB_ENV
-          cd "$DIR"
-          MAP=$(find . -name world_lite.json | head -1)
-          echo "Map: $MAP"
-          mkdir -p assets/map
-          [ -n "$MAP" ] && cp "$MAP" assets/map/world_lite.json
-          ls -lh assets/map/
+          echo "Project dir: $DIR"
+          cp -r $DIR/. .
+          cat tool/prepare_map.py
+          python3 tool/prepare_map.py || true
+          ls -la assets/map/
           grep -q "assets/map/" pubspec.yaml || sed -i "s/^flutter:/flutter:\n  assets:\n    - assets\/map\//" pubspec.yaml
           cat pubspec.yaml
-      - uses: actions/setup-java@v4
-        with: {distribution: temurin, java-version: '17'}
+          sed -i 's/android:screenOrientation="[^"]*"/android:screenOrientation="landscape"/' android/app/src/main/AndroidManifest.xml || true
+          grep -q screenOrientation android/app/src/main/AndroidManifest.xml || sed -i 's/android:name=".MainActivity"/android:name=".MainActivity" android:screenOrientation="landscape"/' android/app/src/main/AndroidManifest.xml
+          grep -A2 MainActivity android/app/src/main/AndroidManifest.xml
       - uses: subosito/flutter-action@v2
-        with: {channel: stable}
-      - name: Android and landscape
-        run: |
-          cd "$PROJECT_DIR"
-          if [ ! -d android ]; then
-            flutter create --platforms=android --project-name presim_map /tmp/app
-            cp -r /tmp/app/android ./android
-          fi
-          sed -i 's/<activity/<activity android:screenOrientation="landscape"/' android/app/src/main/AndroidManifest.xml
-          flutter pub get
-          flutter build apk --release
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
           name: presim-apk
-          path: ${{ env.PROJECT_DIR }}/build/app/outputs/flutter-apk/app-release.apk
+          path: build/app/outputs/flutter-apk/app-release.apk
