@@ -8,31 +8,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unzip project
+      - name: Unzip and fix map
         run: |
           unzip -o presim_map.zip -d extracted || true
-          find extracted -name pubspec.yaml
           DIR=$(dirname $(find extracted -name pubspec.yaml | head -1))
           echo "PROJECT_DIR=$DIR" >> $GITHUB_ENV
-          ls -R "$DIR" | head -100
+          cd "$DIR"
+          MAP=$(find . -name world_lite.json | head -1)
+          echo "Map: $MAP"
+          mkdir -p assets/map
+          [ -n "$MAP" ] && cp "$MAP" assets/map/world_lite.json
+          ls -lh assets/map/
+          grep -q "assets/map/" pubspec.yaml || sed -i "s/^flutter:/flutter:\n  assets:\n    - assets\/map\//" pubspec.yaml
+          cat pubspec.yaml
       - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+        with: {distribution: temurin, java-version: '17'}
       - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-      - name: Prepare Android
+        with: {channel: stable}
+      - name: Android and landscape
         run: |
           cd "$PROJECT_DIR"
           if [ ! -d android ]; then
             flutter create --platforms=android --project-name presim_map /tmp/app
             cp -r /tmp/app/android ./android
           fi
+          sed -i 's/<activity/<activity android:screenOrientation="landscape"/' android/app/src/main/AndroidManifest.xml
           flutter pub get
-      - name: Build APK
-        run: |
-          cd "$PROJECT_DIR"
           flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
