@@ -10,21 +10,29 @@ jobs:
       - name: Unzip and fix map
         run: |
           unzip -o presim_map.zip -d extracted || true
-          find extracted -name pubspec.yaml
           DIR=$(dirname $(find extracted -name pubspec.yaml | head -1))
           echo "Project dir: $DIR"
           cp -r $DIR/. .
-          cat tool/prepare_map.py
-          python3 tool/prepare_map.py || true
+          pip install pyshp shapely
+          python3 tool/prepare_map.py
           ls -la assets/map/
-          grep -q "assets/map/" pubspec.yaml || sed -i "s/^flutter:/flutter:\n  assets:\n    - assets\/map\//" pubspec.yaml
           cat pubspec.yaml
-          sed -i 's/android:screenOrientation="[^"]*"/android:screenOrientation="landscape"/' android/app/src/main/AndroidManifest.xml || true
-          grep -q screenOrientation android/app/src/main/AndroidManifest.xml || sed -i 's/android:name=".MainActivity"/android:name=".MainActivity" android:screenOrientation="landscape"/' android/app/src/main/AndroidManifest.xml
-          grep -A2 MainActivity android/app/src/main/AndroidManifest.xml
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+      - name: Fix android and landscape
+        run: |
+          find . -name AndroidManifest.xml || true
+          if [ ! -f android/app/src/main/AndroidManifest.xml ]; then
+            cp -r lib /tmp/libbak
+            cp pubspec.yaml /tmp/pubspec.bak
+            flutter create --platforms=android --project-name presim_map .
+            cp -r /tmp/libbak/. lib/
+            cp /tmp/pubspec.bak pubspec.yaml
+          fi
+          sed -i 's/android:label="[^"]*"/android:label="Presim Conquest"/' android/app/src/main/AndroidManifest.xml || true
+          grep -q screenOrientation android/app/src/main/AndroidManifest.xml || sed -i 's/android:name=".MainActivity"/android:name=".MainActivity" android:screenOrientation="landscape"/' android/app/src/main/AndroidManifest.xml || true
+          grep -A2 MainActivity android/app/src/main/AndroidManifest.xml || true
       - run: flutter pub get
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
