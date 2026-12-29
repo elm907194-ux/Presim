@@ -1,41 +1,47 @@
 name: Build APK
 on:
   push:
+    branches: [ main ]
   workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unzip and fix map
+
+      - name: Unzip latest phase
         run: |
-          unzip -o presim_map.zip -d extracted || true
-          DIR=$(dirname $(find extracted -name pubspec.yaml | head -1))
-          echo "Project dir: $DIR"
-          cp -r $DIR/. .
-          pip install pyshp shapely
-          python3 tool/prepare_map.py
-          ls -la assets/map/
-          cat pubspec.yaml
+          ZIP=$(ls president_sim_phase*.zip 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$ZIP" ]; then ZIP=presim_map.zip; fi
+          echo "Building from: $ZIP"
+          unzip -o "$ZIP" -d extracted
+          PUBSPEC=$(find extracted -name pubspec.yaml | head -n 1)
+          echo "PROJECT_DIR=$(dirname $PUBSPEC)" >> $GITHUB_ENV
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - name: Fix android and landscape
+
+      - name: Prepare Android
+        working-directory: ${{ env.PROJECT_DIR }}
         run: |
-          find . -name AndroidManifest.xml || true
-          if [ ! -f android/app/src/main/AndroidManifest.xml ]; then
-            cp -r lib /tmp/libbak
-            cp pubspec.yaml /tmp/pubspec.bak
-            flutter create --platforms=android --project-name presim_map .
-            cp -r /tmp/libbak/. lib/
-            cp /tmp/pubspec.bak pubspec.yaml
+          if [ ! -d android ]; then
+            flutter create --platforms=android --org com.presim --project-name presim_map /tmp/scaffold
+            cp -r /tmp/scaffold/android ./android
           fi
-          sed -i 's/android:label="[^"]*"/android:label="Presim Conquest"/' android/app/src/main/AndroidManifest.xml || true
-          grep -q screenOrientation android/app/src/main/AndroidManifest.xml || sed -i 's/android:name=".MainActivity"/android:name=".MainActivity" android:screenOrientation="landscape"/' android/app/src/main/AndroidManifest.xml || true
-          grep -A2 MainActivity android/app/src/main/AndroidManifest.xml || true
-      - run: flutter pub get
-      - run: flutter build apk --release
+          flutter pub get
+
+      - name: Build APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: flutter build apk --release
+
       - uses: actions/upload-artifact@v4
         with:
-          name: presim-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: president-sim-apk
+          path: ${{ env.PROJECT_DIR }}/build/app/outputs/flutter-apk/app-release.apk
